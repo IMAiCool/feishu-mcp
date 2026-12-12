@@ -467,7 +467,7 @@ https://example.com/mcp/
 - 本项目操作飞书新版云文档（Docx API），不等同于旧版 Doc API。
 - 默认 IP + 端口模式为 HTTP 明文传输；生产环境建议使用 TLS。
 - Markdown 图片素材上传未实现；含图片 Markdown 会返回明确错误。
-- HTML5 Block 插入未实现。
+- HTML5 Block 插入已通过官方 `lark-cli` 实现；不对任意 HTML 做浏览器级安全审计，只应向有编辑权限的文档写入可信 HTML。
 - Markdown 写入是非幂等操作。发生超时后先读取文档确认是否已写入，再决定是否重试；如重试，复用相同 `client_token`。
 - Refresh Token 可能轮换，刷新成功后必须保存最新返回值；不要运行多个 OAuth 服务副本并发刷新同一个用户令牌。
 - MCP Bearer Token、OAuth 管理密钥、内部服务密钥、飞书 user_access_token 是不同用途的凭证，不要混用。
