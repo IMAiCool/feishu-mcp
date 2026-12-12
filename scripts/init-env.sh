@@ -59,7 +59,7 @@ cat > .env <<EOF
 FEISHU_APP_ID=${FEISHU_APP_ID}
 FEISHU_APP_SECRET=${FEISHU_APP_SECRET}
 FEISHU_REDIRECT_URI=${FEISHU_REDIRECT_URI}
-FEISHU_SCOPES=offline_access docx:document docx:document.block:convert
+FEISHU_SCOPES="offline_access docx:document docx:document.block:convert wiki:wiki.readonly bitable:app"
 TOKEN_ENCRYPTION_KEY=${TOKEN_ENCRYPTION_KEY}
 ADMIN_TOKEN=${ADMIN_TOKEN}
 INTERNAL_API_TOKEN=${INTERNAL_API_TOKEN}
