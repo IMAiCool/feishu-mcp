@@ -53,6 +53,30 @@ class ProjectStaticTests(unittest.TestCase):
         self.assertIn("server_name example.com", nginx)
         self.assertIn("/etc/letsencrypt/live/example.com/fullchain.pem", nginx)
 
+    def test_wiki_and_bitable_tools_are_registered(self):
+        mcp = (ROOT / "app" / "mcp_server.py").read_text(encoding="utf-8")
+        for tool_name in (
+            "list_wiki_spaces",
+            "get_wiki_node",
+            "list_wiki_nodes",
+            "read_wiki_document",
+            "list_bitable_tables",
+            "list_bitable_fields",
+            "list_bitable_records",
+            "create_bitable_record",
+            "update_bitable_record",
+            "delete_bitable_record",
+        ):
+            self.assertIn(f"async def {tool_name}", mcp)
+
+    def test_oauth_scopes_include_wiki_and_bitable(self):
+        env_example = (ROOT / ".env.example").read_text(encoding="utf-8")
+        self.assertIn("wiki:wiki.readonly", env_example)
+        self.assertIn("bitable:app", env_example)
+        init_script = (ROOT / "scripts" / "init-env.sh").read_text(encoding="utf-8")
+        self.assertIn("wiki:wiki.readonly", init_script)
+        self.assertIn("bitable:app", init_script)
+
     def test_secrets_not_in_env_example(self):
         env = (ROOT / ".env.example").read_text(encoding="utf-8")
         self.assertIn("FEISHU_APP_SECRET=replace_me", env)
