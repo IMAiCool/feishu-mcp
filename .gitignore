@@ -1,4 +1,5 @@
 # Secrets
+# The committed .env is comments-only; init-env.sh replaces it locally and marks it skip-worktree.
 .env
 
 # Persistent OAuth credentials
