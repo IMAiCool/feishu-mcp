@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import re
 import secrets
+import uuid
 from typing import Any
 from urllib.parse import urljoin
 
