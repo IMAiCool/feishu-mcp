@@ -20,17 +20,48 @@
 - 不直接读取 OAuth SQLite，不持有飞书 App Secret 或 Token 加密密钥。
 - 通过私有 Docker 网络调用 OAuth 服务获取有效 user_access_token。
 
-当前提供的 MCP 工具：
+当前提供 **17 个 MCP 工具**：
+
+#### OAuth 与 Token
 
 | 工具 | 用途 |
 |---|---|
 | `feishu_auth_status` | 查看授权状态，不返回 Token 明文 |
 | `refresh_feishu_token` | 手动刷新用户访问令牌 |
+
+#### 云文档（Docx）
+
+| 工具 | 用途 |
+|---|---|
 | `get_document_info` | 获取新版云文档基本信息 |
 | `read_document` | 读取文档纯文本 |
 | `read_document_structure` | 分页读取文档 Block 结构 |
 | `create_document` | 创建新版云文档 |
 | `append_markdown_to_document` | Markdown 转原生 Block 并追加到文档 |
+
+#### Wiki 知识库
+
+| 工具 | 用途 |
+|---|---|
+| `list_wiki_spaces` | 列出当前用户可访问的知识空间 |
+| `get_wiki_node` | 通过 Wiki node_token 解析真实 obj_token、obj_type |
+| `list_wiki_nodes` | 分页列出知识空间或父节点下的子节点 |
+| `read_wiki_document` | 自动解析 Wiki 节点并读取新版 Docx 正文 |
+
+Wiki 链接中的 token 是 `node_token`，不是底层文档 token。读取流程先调用 Wiki「获取节点信息」接口，取得 `obj_token` 和 `obj_type`，再按实际资源类型调用对应 API。当前 `read_wiki_document` 支持新版 Docx；旧版未升级文档、电子表格、文件夹和附件会返回节点元信息及明确提示，不会把 Wiki node_token 错当成 document_id。
+
+#### 多维表格（Bitable）
+
+| 工具 | 用途 |
+|---|---|
+| `list_bitable_tables` | 列出 Base 中的数据表 |
+| `list_bitable_fields` | 列出数据表字段 |
+| `list_bitable_records` | 分页读取记录，支持 filter 和 view_id |
+| `create_bitable_record` | 创建记录，支持 UUIDv4 client_token |
+| `update_bitable_record` | 更新指定记录字段 |
+| `delete_bitable_record` | 删除指定记录 |
+
+Bitable 的 `app_token` 可以来自 Base 链接，也可以来自 Wiki 节点解析结果中的 `obj_token`。写入操作不会自动重试；创建记录时可传入 UUIDv4 `client_token`，超时后先确认记录状态，再决定是否使用同一 token 重试。
 
 Markdown 图片素材上传和 HTML5 Block 插入尚未实现；含图片的 Markdown 会明确拒绝。
 
@@ -77,7 +108,7 @@ http://<服务器公网IP>:8080/callback
 
 > **传输安全提醒：** 默认 IP + 端口模式使用 HTTP，不加密浏览器到服务器之间的流量。它适合受控测试环境；在公共网络或生产环境中，建议使用带有效 TLS 证书的 HTTPS 反向代理，并把重定向 URL 改为对应的 `https://IP:端口/callback`。飞书只接受在应用安全设置中登记的回调地址。官方开发者文章提供了 `http://YOUR_IP:YOUR_PORT/auth` 形式的 IP + 端口重定向地址示例，详见[飞书网页应用登录实战指南](https://open.feishu.cn/community/articles/7317091221654224898)。
 
-- 在应用权限管理中申请并启用实际需要的用户及云文档权限，例如 `offline_access`、`docx:document`、`docx:document.block:convert`。权限变更后按飞书要求发布应用，再重新授权。具体权限以飞书开放平台当前权限清单为准。
+- 在应用权限管理中申请并启用用户身份权限：`offline_access`、`docx:document`、`docx:document.block:convert`、`wiki:wiki.readonly`、`bitable:app`。其中 Wiki 只读权限用于查询知识空间、解析节点和读取 Wiki 文档；Bitable 完整权限用于读取及创建、更新、删除记录。权限变更后按飞书要求发布应用，并重新执行 OAuth 授权。具体权限以飞书开放平台当前权限清单为准。
 
 ## 部署
 
@@ -347,6 +378,50 @@ https://example.com/mcp/
 ```
 
 将配置中的 `example.com` 替换为自己的真实域名。启用 Nginx 反向代理后，建议在云服务器安全组中关闭 8080、8765 的公网访问，只保留 80、443；Nginx 在服务器本机通过 127.0.0.1 访问 Docker 服务。
+
+## Wiki 与 Bitable 使用示例
+
+### 读取 Wiki 链接
+
+对于类似 `https://example.feishu.cn/wiki/<node_token>` 的链接，将最后一段 token 传给 `read_wiki_document`：
+
+```json
+{
+  "node_token": "Wiki 链接中的 node_token"
+}
+```
+
+如果需要先检查节点类型和底层资源 token，调用 `get_wiki_node`。如果需要浏览知识库目录，先调用 `list_wiki_spaces` 获取 `space_id`，再调用 `list_wiki_nodes`，并通过返回的 `page_token` 继续分页。
+
+### 读取 Bitable
+
+从多维表格 URL 中取得 `app_token`，先列出数据表，再读取字段和记录：
+
+```json
+{
+  "app_token": "Base 的 app_token",
+  "page_size": 100
+}
+```
+
+调用 `list_bitable_tables` 后，使用返回的 `table_id` 调用 `list_bitable_fields` 或 `list_bitable_records`。
+
+### 写入 Bitable
+
+创建记录示例：
+
+```json
+{
+  "app_token": "Base 的 app_token",
+  "table_id": "数据表 table_id",
+  "fields": {
+    "名称": "测试记录",
+    "数量": 3
+  }
+}
+```
+
+字段名称和字段值必须符合目标表的字段定义。更新或删除记录前，先读取记录并确认 `record_id`。删除操作不可逆。
 
 ## 当前限制与安全说明
 
