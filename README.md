@@ -440,4 +440,8 @@ https://example.com/mcp/
 - [飞书 OAuth 与访问凭证](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/authentication-management/access-token)
 - [飞书网页应用登录实战指南（IP + 端口回调示例）](https://open.feishu.cn/community/articles/7317091221654224898)
 - [飞书云文档 API](https://open.feishu.cn/document/ukTMukTMukTM/uUDN04SN0QjL1QDN/docs)
+- [飞书 Wiki API 概述与节点接口](https://open.feishu.cn/document/server-docs/docs/wiki-v2/wiki-overview)
+- [飞书 Bitable 创建记录 API](https://open.feishu.cn/document/server-docs/docs/bitable-v1/app-table-record/create)
+- [飞书 Bitable API 使用教程](https://open.feishu.cn/document/agile-project-cycle-management-based-on-bitable/introduction)
+- [飞书 API 权限申请说明](https://open.feishu.cn/document/server-docs/application-scope/introduction)
 - [FastMCP HTTP 部署](https://gofastmcp.com/deployment/http)
