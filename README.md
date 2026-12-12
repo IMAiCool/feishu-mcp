@@ -20,7 +20,7 @@
 - 不直接读取 OAuth SQLite，不持有飞书 App Secret 或 Token 加密密钥。
 - 通过私有 Docker 网络调用 OAuth 服务获取有效 user_access_token。
 
-当前提供 **17 个 MCP 工具**：
+当前提供 **19 个 MCP 工具**。其中云文档操作与本机 MCP 的工具名称、参数和行为保持一致。
 
 #### OAuth 与 Token
 
@@ -34,10 +34,24 @@
 | 工具 | 用途 |
 |---|---|
 | `get_document_info` | 获取新版云文档基本信息 |
-| `read_document` | 读取文档纯文本 |
-| `read_document_structure` | 分页读取文档 Block 结构 |
-| `create_document` | 创建新版云文档 |
-| `append_markdown_to_document` | Markdown 转原生 Block 并追加到文档 |
+| `read_document` | 读取完整 Markdown 文档 |
+| `read_document_structure` | 读取原生 XML，包含真实 Block ID |
+| `create_document` | 按标题和 Markdown 创建文档 |
+| `append_document` | 向指定文档追加 Markdown |
+| `insert_html_block` | 在指定 Block 后插入原生 HTML5 交互块 |
+| `append_markdown_to_document` | `append_document` 的兼容别名 |
+
+云文档工具使用官方 `lark-cli`，不是用简化的 Docx REST 接口模拟本机能力：
+
+- `read_document` 使用 `docs +fetch --doc-format=markdown --detail=full`。
+- `read_document_structure` 使用 `docs +fetch --doc-format=xml --detail=with-ids`，返回可用于精确定位的真实 Block ID。
+- `create_document` 使用 `docs +create`，创建时直接写入 Markdown。
+- `append_document` 使用 `docs +update --command=append`。
+- `insert_html_block` 使用 `docs +update --command=block_insert_after` 和原生 `<html5-block path="@./widget.html"/>`，把 HTML 文件作为附件放入隔离的临时工作目录后执行。
+
+在线 MCP 不单独保存第二份用户登录态。每次 CLI 调用前，先从 OAuth 服务取得当前有效的 `user_access_token`，再通过官方 CLI 的环境凭证提供器以用户身份执行；不会把 Token 写入 CLI 配置文件或临时文件。
+
+写工具由 `MCP_ENABLE_WRITES=1` 控制。HTML5 插入只接受完整 HTML 文档、纯 `.html` 文件名和真实 Block ID；HTML 最大 450,000 UTF-8 字节，不接受任意路径、原始 XML 或 URL。Markdown 写入仅允许纯文本，不接受 HTML/XML、图片和本地文件引用。所有写操作均不自动重试；超时后必须先读取文档确认状态。
 
 #### Wiki 知识库
 
@@ -62,8 +76,6 @@ Wiki 链接中的 token 是 `node_token`，不是底层文档 token。读取流�
 | `delete_bitable_record` | 删除指定记录 |
 
 Bitable 的 `app_token` 可以来自 Base 链接，也可以来自 Wiki 节点解析结果中的 `obj_token`。写入操作不会自动重试；创建记录时可传入 UUIDv4 `client_token`，超时后先确认记录状态，再决定是否使用同一 token 重试。
-
-Markdown 图片素材上传和 HTML5 Block 插入尚未实现；含图片的 Markdown 会明确拒绝。
 
 ## 架构
 
@@ -108,7 +120,7 @@ http://<服务器公网IP>:8080/callback
 
 > **传输安全提醒：** 默认 IP + 端口模式使用 HTTP，不加密浏览器到服务器之间的流量。它适合受控测试环境；在公共网络或生产环境中，建议使用带有效 TLS 证书的 HTTPS 反向代理，并把重定向 URL 改为对应的 `https://IP:端口/callback`。飞书只接受在应用安全设置中登记的回调地址。官方开发者文章提供了 `http://YOUR_IP:YOUR_PORT/auth` 形式的 IP + 端口重定向地址示例，详见[飞书网页应用登录实战指南](https://open.feishu.cn/community/articles/7317091221654224898)。
 
-- 在应用权限管理中申请并启用用户身份权限：`offline_access`、`docx:document`、`docx:document.block:convert`、`wiki:wiki.readonly`、`bitable:app`。其中 Wiki 只读权限用于查询知识空间、解析节点和读取 Wiki 文档；Bitable 完整权限用于读取及创建、更新、删除记录。权限变更后按飞书要求发布应用，并重新执行 OAuth 授权。具体权限以飞书开放平台当前权限清单为准。
+- 在应用权限管理中申请并启用用户身份权限：`offline_access`、`docx:document`、`docx:document.block:convert`、`wiki:wiki.readonly`、`bitable:app`。其中 Wiki 只读权限用于查询知识空间、解析节点和读取 Wiki 文档；Bitable 完整权限用于读取及创建、更新、删除记录。文档 XML/HTML5 编辑通过官方 lark-cli 使用当前用户令牌执行。权限变更后按飞书要求发布应用，并重新执行 OAuth 授权。具体权限以飞书开放平台当前权限清单为准。
 
 ## 部署
 
@@ -187,10 +199,18 @@ chmod +x scripts/validate.sh
 
 ### 6. 构建并启动
 
+Docker 构建分为两个阶段：先通过官方 npm 安装包下载并校验 `lark-cli` 原生二进制，再构建 Python MCP/OAuth 服务镜像。运行时不需要 Node.js，也不需要在容器中单独登录 lark-cli；MCP 会按请求从 OAuth 服务取得当前用户令牌。
+
 ```bash
 docker compose build
 docker compose up -d
 docker compose ps
+```
+
+写工具默认启用（`MCP_ENABLE_WRITES=1`）。如需只开放读取工具，可在服务器私有 `.env` 中设置 `MCP_ENABLE_WRITES=0`，然后重新创建 MCP 容器：
+
+```bash
+docker compose up -d --force-recreate feishu-mcp
 ```
 
 查看日志：
