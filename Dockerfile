@@ -1,9 +1,23 @@
+# Build the official Lark/Feishu CLI in a separate stage.
+# The npm package verifies the downloaded release binary with its published SHA-256.
+FROM node:22-bookworm-slim AS lark-cli
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl tar \
+    && rm -rf /var/lib/apt/lists/*
+
+ARG LARK_CLI_VERSION=1.0.101
+RUN npm install --global "@larksuite/cli@${LARK_CLI_VERSION}" \
+    && test -x /usr/local/lib/node_modules/@larksuite/cli/bin/lark-cli
+
+# Python application runtime.
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1
 ENV HOME=/tmp
+ENV LARK_CLI_EXE=/usr/local/bin/lark-cli
 
 WORKDIR /app
 
@@ -12,6 +26,9 @@ RUN groupadd --gid 10001 app \
        --no-create-home --shell /usr/sbin/nologin app \
     && mkdir -p /data \
     && chown -R app:app /data
+
+COPY --from=lark-cli /usr/local/lib/node_modules/@larksuite/cli/bin/lark-cli /usr/local/bin/lark-cli
+RUN chmod 0755 /usr/local/bin/lark-cli
 
 COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt
