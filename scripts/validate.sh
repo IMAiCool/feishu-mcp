@@ -11,6 +11,8 @@ for path in sorted(Path("app").glob("*.py")):
     print(f"Python syntax OK: {path}")
 PY
 
+python3 -m unittest discover -s tests -v
+
 if command -v docker >/dev/null 2>&1; then
   docker compose config --quiet
   echo "Docker Compose configuration OK"
