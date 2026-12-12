@@ -66,7 +66,7 @@
 }
 ```
 
-`insert_html_block` 会在隔离的临时目录中创建该 HTML 文件，再调用官方 CLI 的原生 XML 插入命令。它只接受文件名，不接受用户指定路径；返回 SHA-256 和插入结果。写入超时后先重新调用 `read_document_structure` 检查文档，不要直接重复插入。
+`insert_html_block` 会在隔离的临时目录中创建该 HTML 文件，再调用官方 CLI 的原生 XML 插入命令。它只接受文件名，不接受用户指定路径；返回 SHA-256 和插入结果。写入超时后先重新调用 `read_document_structure` 检查文档，不要直接重复插入。 HTML 内容不会经过浏览器级安全沙箱审计；只向自己有权编辑的文档插入可信 HTML，不要在 HTML 中嵌入凭据或敏感 Token。
 
 #### Wiki 知识库
 
