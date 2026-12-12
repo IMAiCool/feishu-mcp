@@ -1,0 +1,84 @@
+name: feishu-mcp-stack
+
+x-app-common: &app-common
+  image: feishu-mcp-stack:1.0
+  build:
+    context: .
+    dockerfile: Dockerfile
+  init: true
+  restart: unless-stopped
+  read_only: true
+  tmpfs:
+    - /tmp
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  networks:
+    - feishu-private
+
+services:
+  feishu-oauth:
+    <<: *app-common
+    container_name: feishu-oauth
+    command:
+      - uvicorn
+      - app.oauth_service:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --no-access-log
+    env_file:
+      - .env
+    environment:
+      OAUTH_DB_PATH: /data/oauth.sqlite3
+    volumes:
+      - ./data:/data
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  feishu-mcp:
+    <<: *app-common
+    container_name: feishu-mcp
+    command:
+      - uvicorn
+      - app.mcp_server:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8765"
+      - --no-access-log
+    environment:
+      OAUTH_BASE_URL: http://feishu-oauth:8080
+      OAUTH_INTERNAL_TOKEN: ${INTERNAL_API_TOKEN:?Set INTERNAL_API_TOKEN in .env}
+      MCP_ACCESS_TOKEN: ${MCP_ACCESS_TOKEN:?Set MCP_ACCESS_TOKEN in .env}
+    ports:
+      - "127.0.0.1:8765:8765"
+    depends_on:
+      feishu-oauth:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/health', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+networks:
+  feishu-private:
+    driver: bridge
