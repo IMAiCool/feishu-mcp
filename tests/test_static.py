@@ -40,7 +40,7 @@ class ProjectStaticTests(unittest.TestCase):
         self.assertIn("nginx/example.com.conf", readme)
         self.assertIn("https://example.com/mcp/", readme)
 
-    def test_nginx_tls_example_uses_ip_not_domain(self):
+    def test_nginx_tls_example_uses_example_domain(self):
         nginx = (ROOT / "nginx" / "example.com.conf").read_text(encoding="utf-8")
         self.assertIn("listen 443 ssl", nginx)
         self.assertIn("server_name example.com", nginx)
