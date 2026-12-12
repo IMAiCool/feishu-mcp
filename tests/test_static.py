@@ -36,6 +36,21 @@ class ProjectStaticTests(unittest.TestCase):
         self.assertIn("@larksuite/cli@", dockerfile)
         self.assertIn("/usr/local/bin/lark-cli", dockerfile)
 
+    def test_lark_cli_bridge_matches_local_docs_operations(self):
+        bridge = (ROOT / "app" / "lark_cli_bridge.py").read_text(encoding="utf-8")
+        for command in (
+            '"fetch": ["docs", "+fetch"]',
+            '"create": ["docs", "+create"]',
+            '"append": ["docs", "+update"]',
+            '"insert_html": ["docs", "+update"]',
+            '"--doc-format=xml"',
+            '"--detail=with-ids"',
+            '"--command=block_insert_after"',
+            '<html5-block path="@./',
+            "LARKSUITE_CLI_USER_ACCESS_TOKEN",
+        ):
+            self.assertIn(command, bridge)
+
     def test_oauth_supports_http_ip_redirect(self):
         oauth = (ROOT / "app" / "oauth_service.py").read_text(encoding="utf-8")
         self.assertIn("urlparse(REDIRECT_URI)", oauth)
