@@ -34,6 +34,12 @@ COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt
 
 COPY --chown=app:app app/ /app/app/
+RUN python -m compileall -q /app/app
+
+# Exercise the local-MCP parity bridge during image construction.
+COPY tests/test_lark_cli_bridge.py /tmp/test_lark_cli_bridge.py
+RUN PYTHONPATH=/app python /tmp/test_lark_cli_bridge.py \
+    && rm -f /tmp/test_lark_cli_bridge.py
 
 USER 10001:10001
 
