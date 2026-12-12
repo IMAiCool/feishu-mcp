@@ -36,7 +36,7 @@ services:
     volumes:
       - ./data:/data
     ports:
-      - "127.0.0.1:8080:8080"
+      - "8080:8080"
     healthcheck:
       test:
         - CMD
@@ -64,7 +64,7 @@ services:
       OAUTH_INTERNAL_TOKEN: ${INTERNAL_API_TOKEN:?Set INTERNAL_API_TOKEN in .env}
       MCP_ACCESS_TOKEN: ${MCP_ACCESS_TOKEN:?Set MCP_ACCESS_TOKEN in .env}
     ports:
-      - "127.0.0.1:8765:8765"
+      - "8765:8765"
     depends_on:
       feishu-oauth:
         condition: service_healthy
