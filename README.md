@@ -306,16 +306,47 @@ chmod 600 feishu-mcp-backup-*.tar.gz
 
 备份包含敏感凭证，必须存放在受控位置。
 
-## 可选：Nginx + IP TLS 反向代理
+## 可选：Nginx + example.com 域名 HTTPS 反向代理
 
-默认部署不需要 Nginx，直接使用 8080 和 8765 端口。如果你已经拥有证书，且证书 SAN 中包含服务器公网 IP，可使用 `nginx/ip-port.conf` 作为 HTTPS 反向代理示例。示例监听 8443，证书路径需要按服务器实际位置修改。
+默认部署仍可直接使用服务器公网 IP + 8080/8765 端口。如果希望通过域名和 HTTPS 访问，可使用 `nginx/example.com.conf`。
 
-启用该方式时：
-1. 将 Nginx 配置中的证书路径改为实际证书路径。
-2. 安全组放行 TCP 8443。
-3. 将 `FEISHU_REDIRECT_URI` 改为 `https://<服务器公网IP>:8443/callback`。
-4. 在飞书开放平台安全设置中同步添加完全一致的 HTTPS 回调地址。
-5. 将 MCP 客户端 URL 改为 `https://<服务器公网IP>:8443/mcp/`。
+1. 将 `example.com` 的 DNS A 记录指向服务器公网 IP。
+2. 在云服务器安全组放行 TCP 80、443。
+3. 先为域名申请 Let's Encrypt 证书：
+
+```bash
+sudo certbot --nginx -d example.com
+```
+
+4. 安装 Nginx 配置：
+
+```bash
+sudo cp nginx/example.com.conf /etc/nginx/sites-available/example.com
+sudo ln -sfn /etc/nginx/sites-available/example.com /etc/nginx/sites-enabled/example.com
+sudo nginx -t
+sudo systemctl reload nginx
+```
+
+5. 在服务器私有 `.env` 中将回调地址改为：
+
+```ini
+FEISHU_REDIRECT_URI=https://example.com/callback
+```
+
+6. 在飞书开放平台安全设置中添加完全一致的 `https://example.com/callback`，保存并发布应用。
+7. 重建 OAuth 容器以加载新环境变量：
+
+```bash
+docker compose up -d --force-recreate feishu-oauth
+```
+
+8. MCP 客户端改用：
+
+```text
+https://example.com/mcp/
+```
+
+将配置中的 `example.com` 替换为自己的真实域名。启用 Nginx 反向代理后，建议在云服务器安全组中关闭 8080、8765 的公网访问，只保留 80、443；Nginx 在服务器本机通过 127.0.0.1 访问 Docker 服务。
 
 ## 当前限制与安全说明
 
