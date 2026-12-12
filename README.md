@@ -79,30 +79,28 @@ Bitable 的 `app_token` 可以来自 Base 链接，也可以来自 Wiki 节点�
 
 ## 架构
 
+推荐通过已有 Nginx 和 TLS 证书统一对外提供 HTTPS。Docker 默认只在服务器本机发布 8080、8765，避免绕过 Nginx 直接暴露后端端口。
+
 ```text
 浏览器 / MCP 客户端
-       |
-       | 公网 IP + 端口
-       |
-       +-- http://<服务器公网IP>:8080/authorize
-       |              |
-       |              v
-       |        feishu-oauth
-       |           :8080
-       |              |
-       |              v
-       |         Feishu OpenAPI
-       |
-       +-- http://<服务器公网IP>:8765/mcp/
-                      |
-                      v
-                 feishu-mcp
-                    :8765
-                      |
-                      | Docker 私有网络
-                      v
-                 feishu-oauth
+        |
+        | HTTPS :443
+        v
+       Nginx
+        |
+        +-- /authorize、/callback --> 127.0.0.1:8080 --> feishu-oauth
+        |
+        +-- /mcp/ -----------------> 127.0.0.1:8765 --> feishu-mcp
+                                                           |
+                                                           | Docker 私有网络
+                                                           v
+                                                      feishu-oauth
+                                                           |
+                                                           v
+                                                      Feishu OpenAPI
 ```
+
+默认 Docker 端口映射为 `127.0.0.1:8080:8080` 和 `127.0.0.1:8765:8765`。如果不使用 Nginx、需要直接通过公网 IP + 端口访问，必须自行将 Compose 映射改为 `8080:8080`、`8765:8765`，并同步修改 OAuth 回调地址及云安全组规则；不建议在生产环境使用未加密的 HTTP。
 
 ## 前置条件
 
@@ -188,14 +186,16 @@ chmod +x scripts/validate.sh
 
 ### 5. 配置云服务器安全组
 
-默认直接 IP + 端口部署需要：
+使用 Nginx + HTTPS（推荐）时，公网只需开放：
 
 | 端口 | 协议 | 用途 |
 |---|---|---|
-| 8080 | TCP | OAuth 发起授权及飞书回调 |
-| 8765 | TCP | MCP Streamable HTTP 服务 |
+| 80 | TCP | HTTP 跳转 HTTPS、Certbot 验证 |
+| 443 | TCP | OAuth 和 MCP HTTPS 入口 |
 
-不要开放数据库或 Docker 内部端口。建议将 8765 的来源限制为实际 MCP 客户端出口 IP；8080 需要能被授权浏览器和飞书回调访问。应用中的 `/admin` 和 `/internal` 路由仍有 Bearer Token 保护，但 HTTP 本身不加密。
+不要将 8080、8765 或数据库端口开放到公网。Nginx 在服务器本机通过 loopback 访问 Docker 后端。
+
+如果明确选择直接 IP + 端口模式，才需要开放 TCP 8080、8765，并将 Compose 端口映射改为公网绑定；该模式使用 HTTP 明文传输，不建议用于生产环境。
 
 ### 6. 构建并启动
 
@@ -229,19 +229,23 @@ curl http://127.0.0.1:8765/health
 
 ## 发起飞书授权
 
-在浏览器打开：
+使用 Nginx + HTTPS 时，在浏览器打开：
 
 ```text
-http://<服务器公网IP>:8080/authorize
+https://example.com/authorize
 ```
+
+将 `example.com` 替换为实际域名，并确保 `.env` 中的 `FEISHU_REDIRECT_URI` 与飞书开放平台登记的回调地址完全一致。只有选择直接 IP + 端口模式时，才使用 `http://<服务器公网IP>:8080/authorize`。
 
 用户确认授权后，服务校验 state 与 Cookie，使用 PKCE verifier 兑换授权码，并加密保存访问令牌。若提示权限不足，检查权限是否已申请、启用并发布，然后重新授权。
 
 ## MCP 客户端连接
 
 - Transport：**Streamable HTTP**
-- URL：`http://<服务器公网IP>:8765/mcp/`
+- 推荐 URL：`https://example.com/mcp/`
 - Header：`Authorization: Bearer <MCP_ACCESS_TOKEN>`
+
+如果不使用 Nginx，且已将 Docker 端口改为公网绑定，直连地址才是 `http://<服务器公网IP>:8765/mcp/`。
 
 查看 MCP 密钥（仅在服务器本机执行）：
 
@@ -255,7 +259,7 @@ grep '^MCP_ACCESS_TOKEN=' .env
 {
   "mcpServers": {
     "feishu": {
-      "url": "http://<服务器公网IP>:8765/mcp/",
+      "url": "https://example.com/mcp/",
       "headers": {
         "Authorization": "Bearer <MCP_ACCESS_TOKEN>"
       }
@@ -264,7 +268,7 @@ grep '^MCP_ACCESS_TOKEN=' .env
 }
 ```
 
-将 IP 占位符替换为真实服务器公网 IPv4，将 Token 占位符替换为 `.env` 中的真实密钥。不同 MCP 客户端的配置格式可能略有差异，但连接地址、Streamable HTTP 和 Bearer Header 保持一致。
+将 `example.com` 替换为实际域名，将 Token 占位符替换为 `.env` 中的真实密钥。不同 MCP 客户端的配置格式可能略有差异，但连接地址、Streamable HTTP 和 Bearer Header 保持一致。
 
 > 某些托管型 MCP 客户端只允许 HTTPS 连接。如果客户端拒绝 HTTP，请配置支持 IP 证书的 TLS 反向代理，使用 `https://<服务器公网IP>:<TLS端口>/mcp/`，并将 OAuth 回调地址同步改为 HTTPS。不要为了绕过客户端限制而关闭 TLS 校验。
 
@@ -357,9 +361,9 @@ chmod 600 feishu-mcp-backup-*.tar.gz
 
 备份包含敏感凭证，必须存放在受控位置。
 
-## 可选：Nginx + example.com 域名 HTTPS 反向代理
+## Nginx + example.com 域名 HTTPS 反向代理
 
-默认部署仍可直接使用服务器公网 IP + 8080/8765 端口。如果希望通过域名和 HTTPS 访问，可使用 `nginx/example.com.conf`。
+推荐使用此方式对外提供服务。Docker 后端端口默认只绑定服务器本机，Nginx 负责 TLS 终止和路径反向代理。使用 `nginx/example.com.conf`。
 
 1. 将 `example.com` 的 DNS A 记录指向服务器公网 IP。
 2. 在云服务器安全组放行 TCP 80、443。
