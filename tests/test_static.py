@@ -24,6 +24,13 @@ class ProjectStaticTests(unittest.TestCase):
         self.assertIn("COOKIE_SECURE = REDIRECT_PARSED.scheme == \"https\"", oauth)
         self.assertIn("REDIRECT_HOST", oauth)
 
+    def test_authorization_code_exchange_sends_redirect_uri(self):
+        oauth = (ROOT / "app" / "oauth_service.py").read_text(encoding="utf-8")
+        start = oauth.index("async def exchange_authorization_code")
+        end = oauth.index("async def refresh_tokens", start)
+        exchange_function = oauth[start:end]
+        self.assertIn('"redirect_uri": REDIRECT_URI', exchange_function)
+
     def test_env_file_is_comments_only_template(self):
         env = (ROOT / ".env").read_text(encoding="utf-8")
         self.assertIn("# PROJECT_ENV_TEMPLATE_ONLY=1", env)
