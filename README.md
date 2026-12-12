@@ -1,6 +1,6 @@
 # Feishu OAuth + MCP
 
-面向 Ubuntu Server 的飞书用户授权与 MCP 服务，使用 Docker Compose 部署。OAuth 凭证管理与 MCP 工具服务运行在两个容器中，通过私有 Docker 网络通信。项目默认使用**服务器公网 IP + 端口**访问，不依赖域名。
+面向 Ubuntu Server 的飞书用户授权与 MCP 服务，使用 Docker Compose 部署。OAuth 凭证管理与 MCP 工具服务运行在两个容器中，通过私有 Docker 网络通信。支持服务器公网 IP + 端口直连，也支持 Nginx + HTTPS 域名访问；Docker 默认将后端端口绑定到 loopback，推荐经 Nginx 对外提供服务。
 
 ## 功能
 
