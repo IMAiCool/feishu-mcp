@@ -38,6 +38,12 @@ class ProjectStaticTests(unittest.TestCase):
         self.assertIn("http://<服务器公网IP>:8765/mcp/", readme)
         self.assertNotIn("https://feishu.imaicool.com", readme)
 
+    def test_nginx_tls_example_uses_ip_not_domain(self):
+        nginx = (ROOT / "nginx" / "ip-port.conf").read_text(encoding="utf-8")
+        self.assertIn("listen 8443 ssl", nginx)
+        self.assertIn("server_name _", nginx)
+        self.assertNotIn("feishu.imaicool.com", nginx)
+
     def test_secrets_not_in_env_example(self):
         env = (ROOT / ".env.example").read_text(encoding="utf-8")
         self.assertIn("FEISHU_APP_SECRET=replace_me", env)
