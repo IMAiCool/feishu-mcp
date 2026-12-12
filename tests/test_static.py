@@ -98,6 +98,8 @@ class ProjectStaticTests(unittest.TestCase):
         ):
             self.assertIn(f"async def {tool_name}", mcp)
         self.assertIn('MCP_ENABLE_WRITES = os.getenv("MCP_ENABLE_WRITES", "0") == "1"', mcp)
+        self.assertIn('"tool_count": 12 + (7 if MCP_ENABLE_WRITES else 0)', mcp)
+        self.assertGreaterEqual(mcp.count("if MCP_ENABLE_WRITES:"), 2)
 
     def test_wiki_and_bitable_tools_are_registered(self):
         mcp = (ROOT / "app" / "mcp_server.py").read_text(encoding="utf-8")
