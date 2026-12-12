@@ -11,20 +11,34 @@ class ProjectStaticTests(unittest.TestCase):
         for path in (ROOT / "app").glob("*.py"):
             ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
 
-    def test_compose_has_both_services(self):
+    def test_compose_publishes_ip_port_services(self):
         compose = (ROOT / "compose.yaml").read_text(encoding="utf-8")
         self.assertIn("feishu-oauth:", compose)
         self.assertIn("feishu-mcp:", compose)
-        self.assertIn("127.0.0.1:8080:8080", compose)
-        self.assertIn("127.0.0.1:8765:8765", compose)
+        self.assertIn('"8080:8080"', compose)
+        self.assertIn('"8765:8765"', compose)
 
-    def test_nginx_has_expected_routes(self):
-        nginx = (ROOT / "nginx" / "feishu.imaicool.com.conf").read_text(encoding="utf-8")
-        self.assertIn("location = /callback", nginx)
-        self.assertIn("location ^~ /mcp/", nginx)
-        self.assertIn("access_log off", nginx)
+    def test_oauth_supports_http_ip_redirect(self):
+        oauth = (ROOT / "app" / "oauth_service.py").read_text(encoding="utf-8")
+        self.assertIn("urlparse(REDIRECT_URI)", oauth)
+        self.assertIn("COOKIE_SECURE = REDIRECT_PARSED.scheme == \"https\"", oauth)
+        self.assertIn("REDIRECT_HOST", oauth)
 
-    def test_secrets_not_in_example(self):
+    def test_env_file_is_comments_only_template(self):
+        env = (ROOT / ".env").read_text(encoding="utf-8")
+        self.assertIn("# PROJECT_ENV_TEMPLATE_ONLY=1", env)
+        self.assertFalse(any(
+            line.strip() and not line.lstrip().startswith("#")
+            for line in env.splitlines()
+        ))
+
+    def test_readme_uses_ip_and_port_examples(self):
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("http://<服务器公网IP>:8080/authorize", readme)
+        self.assertIn("http://<服务器公网IP>:8765/mcp/", readme)
+        self.assertNotIn("https://feishu.imaicool.com", readme)
+
+    def test_secrets_not_in_env_example(self):
         env = (ROOT / ".env.example").read_text(encoding="utf-8")
         self.assertIn("FEISHU_APP_SECRET=replace_me", env)
         self.assertNotIn("cli_aad189b54a389be4", env)
