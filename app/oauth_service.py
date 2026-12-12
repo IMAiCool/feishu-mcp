@@ -12,7 +12,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 
 import httpx
 from cryptography.fernet import Fernet, InvalidToken
@@ -29,12 +29,16 @@ APP_ID = os.getenv("FEISHU_APP_ID", "").strip()
 APP_SECRET = os.getenv("FEISHU_APP_SECRET", "").strip()
 REDIRECT_URI = os.getenv(
     "FEISHU_REDIRECT_URI",
-    "https://feishu.imaicool.com/callback",
+    "http://YOUR_SERVER_PUBLIC_IP:8080/callback",
 ).strip()
 SCOPES = os.getenv(
     "FEISHU_SCOPES",
     "offline_access docx:document docx:document.block:convert",
 ).strip()
+
+REDIRECT_PARSED = urlparse(REDIRECT_URI)
+REDIRECT_HOST = REDIRECT_PARSED.hostname or ""
+COOKIE_SECURE = REDIRECT_PARSED.scheme == "https"
 
 DB_PATH = Path(os.getenv("OAUTH_DB_PATH", "/data/oauth.sqlite3"))
 STATE_TTL_SECONDS = int(os.getenv("STATE_TTL_SECONDS", "600"))
@@ -48,8 +52,10 @@ REFRESH_TOKEN_URL = "https://accounts.feishu.cn/oauth/v3/token"
 
 if not APP_ID or not APP_SECRET:
     raise RuntimeError("FEISHU_APP_ID and FEISHU_APP_SECRET must be configured")
-if not REDIRECT_URI.startswith("https://"):
-    raise RuntimeError("FEISHU_REDIRECT_URI must use HTTPS")
+if REDIRECT_PARSED.scheme not in {"http", "https"} or not REDIRECT_HOST:
+    raise RuntimeError("FEISHU_REDIRECT_URI must be a valid HTTP or HTTPS URL")
+if REDIRECT_PARSED.username or REDIRECT_PARSED.password or REDIRECT_PARSED.fragment:
+    raise RuntimeError("FEISHU_REDIRECT_URI must not contain credentials or a URL fragment")
 if len(ADMIN_TOKEN) < 32:
     raise RuntimeError("ADMIN_TOKEN must contain at least 32 characters")
 if len(INTERNAL_API_TOKEN) < 32:
@@ -72,7 +78,7 @@ app = FastAPI(
 app.add_middleware(
     TrustedHostMiddleware,
     allowed_hosts=[
-        "feishu.imaicool.com",
+        REDIRECT_HOST,
         "feishu-oauth",
         "127.0.0.1",
         "localhost",
@@ -437,7 +443,7 @@ def clear_state_cookie(response: HTMLResponse) -> HTMLResponse:
     response.delete_cookie(
         "feishu_oauth_state",
         path="/callback",
-        secure=True,
+        secure=COOKIE_SECURE,
         httponly=True,
         samesite="lax",
     )
@@ -478,7 +484,7 @@ async def authorize():
         state,
         max_age=STATE_TTL_SECONDS,
         path="/callback",
-        secure=True,
+        secure=COOKIE_SECURE,
         httponly=True,
         samesite="lax",
     )
