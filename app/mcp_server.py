@@ -142,6 +142,22 @@ def page_params(page_size: int, page_token: str = "", maximum: int = 100) -> dic
 
 
 # ---------------------------------------------------------------------------
+# OAuth status and token management tools
+# ---------------------------------------------------------------------------
+
+@mcp.tool
+async def feishu_auth_status() -> dict:
+    """查看飞书 OAuth 授权状态，不返回任何 Token 明文。"""
+    return await oauth_request("GET", "/internal/status")
+
+
+@mcp.tool
+async def refresh_feishu_token() -> dict:
+    """手动刷新飞书 user_access_token；飞书会轮换 refresh_token。"""
+    return await oauth_request("POST", "/internal/refresh")
+
+
+# ---------------------------------------------------------------------------
 # Existing Docs tools
 # ---------------------------------------------------------------------------
 
@@ -643,7 +659,7 @@ async def health():
         "service": "feishu-mcp",
         "transport": "streamable-http",
         "endpoint": "/mcp/",
-        "tool_count": 18,
+        "tool_count": 17,
     }
 
 
