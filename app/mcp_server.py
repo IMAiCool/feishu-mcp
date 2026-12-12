@@ -443,87 +443,106 @@ async def list_bitable_records(
     )
 
 
-@mcp.tool
-async def create_bitable_record(
-    app_token: str,
-    table_id: str,
-    fields: dict[str, Any],
-    client_token: str = "",
-    user_id_type: str = "open_id",
-) -> dict:
-    """
-    在多维表格中创建一条记录。fields 的键使用字段名称，值按字段类型传入。
-    不会自动重试；如需在客户端重试，请复用同一个 UUIDv4 client_token。
-    """
-    app_token, table_id = validate_bitable_ids(app_token, table_id)
-    if not isinstance(fields, dict) or not fields:
-        raise ValueError("fields must be a non-empty JSON object")
-    if len(fields) > 100:
-        raise ValueError("fields contains too many entries")
+if MCP_ENABLE_WRITES:
+    @mcp.tool(
+        annotations={
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": True,
+        }
+    )
+    async def create_bitable_record(
+        app_token: str,
+        table_id: str,
+        fields: dict[str, Any],
+        client_token: str = "",
+        user_id_type: str = "open_id",
+    ) -> dict:
+        """
+        在多维表格中创建一条记录。fields 的键使用字段名称，值按字段类型传入。
+        不会自动重试；如需在客户端重试，请复用同一个 UUIDv4 client_token。
+        """
+        app_token, table_id = validate_bitable_ids(app_token, table_id)
+        if not isinstance(fields, dict) or not fields:
+            raise ValueError("fields must be a non-empty JSON object")
+        if len(fields) > 100:
+            raise ValueError("fields contains too many entries")
 
-    if not client_token:
-        client_token = str(uuid.uuid4())
-    else:
-        try:
-            parsed = uuid.UUID(client_token)
-        except (ValueError, AttributeError):
-            raise ValueError("client_token must be a UUID") from None
-        if parsed.version != 4:
-            raise ValueError("client_token must be UUIDv4")
+        if not client_token:
+            client_token = str(uuid.uuid4())
+        else:
+            try:
+                parsed = uuid.UUID(client_token)
+            except (ValueError, AttributeError):
+                raise ValueError("client_token must be a UUID") from None
+            if parsed.version != 4:
+                raise ValueError("client_token must be UUIDv4")
 
-    result = await feishu_request(
-        "POST",
-        f"/bitable/v1/apps/{app_token}/tables/{table_id}/records",
-        params={
+        result = await feishu_request(
+            "POST",
+            f"/bitable/v1/apps/{app_token}/tables/{table_id}/records",
+            params={
+                "client_token": client_token,
+                "user_id_type": user_id_type,
+            },
+            body={"fields": fields},
+        )
+        return {
+            "success": True,
             "client_token": client_token,
-            "user_id_type": user_id_type,
-        },
-        body={"fields": fields},
+            **result,
+        }
+
+    @mcp.tool(
+        annotations={
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": True,
+        }
     )
-    return {
-        "success": True,
-        "client_token": client_token,
-        **result,
-    }
+    async def update_bitable_record(
+        app_token: str,
+        table_id: str,
+        record_id: str,
+        fields: dict[str, Any],
+        user_id_type: str = "open_id",
+    ) -> dict:
+        """更新多维表格记录中的指定字段。将字段值设为 null 可清空单元格。"""
+        app_token, table_id = validate_bitable_ids(app_token, table_id)
+        record_id = validate_resource_token(record_id, "record_id")
+        if not isinstance(fields, dict) or not fields:
+            raise ValueError("fields must be a non-empty JSON object")
+        return await feishu_request(
+            "PUT",
+            f"/bitable/v1/apps/{app_token}/tables/{table_id}/records/{record_id}",
+            params={"user_id_type": user_id_type},
+            body={"fields": fields},
+        )
 
-
-@mcp.tool
-async def update_bitable_record(
-    app_token: str,
-    table_id: str,
-    record_id: str,
-    fields: dict[str, Any],
-    user_id_type: str = "open_id",
-) -> dict:
-    """更新多维表格记录中的指定字段。将字段值设为 null 可清空单元格。"""
-    app_token, table_id = validate_bitable_ids(app_token, table_id)
-    record_id = validate_resource_token(record_id, "record_id")
-    if not isinstance(fields, dict) or not fields:
-        raise ValueError("fields must be a non-empty JSON object")
-    return await feishu_request(
-        "PUT",
-        f"/bitable/v1/apps/{app_token}/tables/{table_id}/records/{record_id}",
-        params={"user_id_type": user_id_type},
-        body={"fields": fields},
+    @mcp.tool(
+        annotations={
+            "readOnlyHint": False,
+            "destructiveHint": True,
+            "idempotentHint": False,
+            "openWorldHint": True,
+        }
     )
+    async def delete_bitable_record(
+        app_token: str,
+        table_id: str,
+        record_id: str,
+    ) -> dict:
+        """删除指定多维表格记录。这是不可逆写操作，请确认 record_id 后再调用。"""
+        app_token, table_id = validate_bitable_ids(app_token, table_id)
+        record_id = validate_resource_token(record_id, "record_id")
+        return await feishu_request(
+            "DELETE",
+            f"/bitable/v1/apps/{app_token}/tables/{table_id}/records/{record_id}",
+        )
 
 
-@mcp.tool
-async def delete_bitable_record(
-    app_token: str,
-    table_id: str,
-    record_id: str,
-) -> dict:
-    """删除指定多维表格记录。这是不可逆写操作，请确认 record_id 后再调用。"""
-    app_token, table_id = validate_bitable_ids(app_token, table_id)
-    record_id = validate_resource_token(record_id, "record_id")
-    return await feishu_request(
-        "DELETE",
-        f"/bitable/v1/apps/{app_token}/tables/{table_id}/records/{record_id}",
-    )
-
-
-# ---------------------------------------------------------------------------
 # MCP Streamable HTTP application and authentication
 # ---------------------------------------------------------------------------
 
@@ -570,7 +589,7 @@ async def health():
         "service": "feishu-mcp",
         "transport": "streamable-http",
         "endpoint": "/mcp/",
-        "tool_count": 15 + (4 if MCP_ENABLE_WRITES else 0),
+        "tool_count": 12 + (7 if MCP_ENABLE_WRITES else 0),
     }
 
 
