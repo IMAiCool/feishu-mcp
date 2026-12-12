@@ -1,0 +1,19 @@
+# Secrets
+.env
+
+# Persistent OAuth credentials
+data/
+*.sqlite3
+*.sqlite3-shm
+*.sqlite3-wal
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
