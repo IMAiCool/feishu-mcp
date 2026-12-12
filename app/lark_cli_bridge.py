@@ -128,6 +128,8 @@ class LarkCliBridge:
                 "ADMIN_TOKEN",
                 "INTERNAL_API_TOKEN",
                 "TOKEN_ENCRYPTION_KEY",
+                "FEISHU_APP_SECRET",
+                "LARKSUITE_CLI_APP_SECRET",
             }
         }
 
