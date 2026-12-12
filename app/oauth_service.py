@@ -350,6 +350,7 @@ async def exchange_authorization_code(
         "client_id": APP_ID,
         "client_secret": APP_SECRET,
         "code": code,
+        "redirect_uri": REDIRECT_URI,
         "code_verifier": code_verifier,
     }
     return await post_json_token(CODE_TOKEN_URL, payload)
