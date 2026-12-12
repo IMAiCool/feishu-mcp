@@ -1,6 +1,6 @@
 # Feishu OAuth + MCP
 
-面向 Ubuntu Server 的飞书用户授权与 MCP 服务，使用 Docker Compose 部署。项目将 OAuth 凭证管理与 MCP 工具服务拆分为两个容器，通过私有 Docker 网络通信。
+面向 Ubuntu Server 的飞书用户授权与 MCP 服务，使用 Docker Compose 部署。OAuth 凭证管理与 MCP 工具服务运行在两个容器中，通过私有 Docker 网络通信。项目默认使用**服务器公网 IP + 端口**访问，不依赖域名。
 
 ## 功能
 
@@ -10,13 +10,13 @@
 - `/callback`：校验 state 和浏览器 Cookie，接收授权码并兑换 user_access_token。
 - 使用 Fernet 加密 Token，并存入 SQLite。
 - 内部接口供 MCP 获取有效 Token、查询授权状态及刷新 Token。
-- 本机管理接口支持查看状态、手动刷新和删除本地 Token。
+- 管理接口支持查看授权状态、获取 Token、手动刷新和删除本地 Token。
 - 获取 Token 时检查有效期，接近过期时自动刷新并保存轮换后的 Refresh Token。
 
 ### MCP 服务（feishu-mcp，8765）
 
 - MCP Streamable HTTP。
-- 使用独立的 Bearer Token 认证。
+- 使用独立 Bearer Token 认证。
 - 不直接读取 OAuth SQLite，不持有飞书 App Secret 或 Token 加密密钥。
 - 通过私有 Docker 网络调用 OAuth 服务获取有效 user_access_token。
 
@@ -37,37 +37,45 @@ Markdown 图片素材上传和 HTML5 Block 插入尚未实现；含图片的 Mar
 ## 架构
 
 ```text
-Browser
-  |
-  | HTTPS :443
-  v
-Nginx
-  |-- /authorize, /callback --> 127.0.0.1:8080 --> feishu-oauth
-  |
-  `-- /mcp/ ----------------> 127.0.0.1:8765 --> feishu-mcp
-                                                     |
-                                                     | private Docker network
-                                                     v
-                                               feishu-oauth
-                                                     |
-                                                     v
-                                                Feishu OpenAPI
+浏览器 / MCP 客户端
+       |
+       | 公网 IP + 端口
+       |
+       +-- http://<服务器公网IP>:8080/authorize
+       |              |
+       |              v
+       |        feishu-oauth
+       |           :8080
+       |              |
+       |              v
+       |         Feishu OpenAPI
+       |
+       +-- http://<服务器公网IP>:8765/mcp/
+                      |
+                      v
+                 feishu-mcp
+                    :8765
+                      |
+                      | Docker 私有网络
+                      v
+                 feishu-oauth
 ```
-
-主机只绑定 `127.0.0.1:8080` 和 `127.0.0.1:8765`。不要在云服务器安全组中开放 8080/8765；公网只需开放 TCP 80/443。
 
 ## 前置条件
 
 - Ubuntu Server，已安装 Docker Engine 和 Docker Compose v2。
-- 域名 `feishu.imaicool.com` 的 A 记录指向服务器公网 IP。
-- 阿里云安全组放行 TCP 80、443。
-- Nginx 已安装，Certbot 已为域名申请证书。
+- 一台具有公网 IPv4 地址的服务器。
+- 云服务器安全组及系统防火墙允许所需端口。
 - 已在飞书开放平台创建应用，取得 App ID 和 App Secret。
-- 在飞书开放平台安全设置中添加完全一致的重定向 URL：
+- 在飞书开放平台应用的安全设置中添加完全一致的重定向 URL。默认格式为：
 
 ```text
-https://feishu.imaicool.com/callback
+http://<服务器公网IP>:8080/callback
 ```
+
+将占位符替换为真实公网 IPv4，例如 `http://203.0.113.10:8080/callback`。飞书安全设置中的重定向 URL 必须与 `.env` 中的 `FEISHU_REDIRECT_URI` 完全一致（协议、IP、端口、路径均一致）。
+
+> **传输安全提醒：** 默认 IP + 端口模式使用 HTTP，不加密浏览器到服务器之间的流量。它适合受控测试环境；在公共网络或生产环境中，建议使用带有效 TLS 证书的 HTTPS 反向代理，并把重定向 URL 改为对应的 `https://IP:端口/callback`。飞书只接受在应用安全设置中登记的回调地址。官方开发者文章提供了 `http://YOUR_IP:YOUR_PORT/auth` 形式的 IP + 端口重定向地址示例，详见[飞书网页应用登录实战指南](https://open.feishu.cn/community/articles/7317091221654224898)。
 
 - 在应用权限管理中申请并启用实际需要的用户及云文档权限，例如 `offline_access`、`docx:document`、`docx:document.block:convert`。权限变更后按飞书要求发布应用，再重新授权。具体权限以飞书开放平台当前权限清单为准。
 
@@ -82,17 +90,25 @@ cd /opt/feishu-mcp-stack
 git clone https://github.com/IMAiCool/feishu-mcp.git .
 ```
 
-### 2. 生成环境变量
+### 2. 初始化环境变量
+
+仓库中的 `.env` 是**仅含说明注释的模板文件**，不包含真实凭证。运行初始化脚本后，脚本会用本机生成的私密配置替换该模板：
 
 ```bash
 chmod +x scripts/init-env.sh
 ./scripts/init-env.sh
 ```
 
-脚本会提示输入 App ID 和 App Secret，并生成独立密钥：
+脚本会要求输入：
+
+1. 飞书 App ID。
+2. 飞书 App Secret。
+3. 服务器公网 IPv4。
+
+脚本默认生成 `http://<服务器公网IP>:8080/callback` 作为 OAuth 回调地址，并生成以下独立密钥：
 
 - `TOKEN_ENCRYPTION_KEY`：Fernet 数据加密密钥。
-- `ADMIN_TOKEN`：本机 OAuth 管理接口密钥。
+- `ADMIN_TOKEN`：OAuth 管理接口密钥。
 - `INTERNAL_API_TOKEN`：OAuth 与 MCP 容器之间的内部认证密钥。
 - `MCP_ACCESS_TOKEN`：MCP 客户端连接密钥。
 
@@ -103,11 +119,21 @@ chmod 600 .env
 nano .env
 ```
 
-确认 `FEISHU_APP_ID`、`FEISHU_APP_SECRET`、`FEISHU_REDIRECT_URI` 正确。不要将 `.env` 上传到 GitHub。
+确认 `FEISHU_APP_ID`、`FEISHU_APP_SECRET` 和 `FEISHU_REDIRECT_URI` 正确。初始化脚本会在 Git 工作区中将本地 `.env` 标记为 skip-worktree，降低误提交真实密钥的风险。**不要把生成后的真实 `.env` 上传到 GitHub。**
 
 **重要：** `TOKEN_ENCRYPTION_KEY` 必须妥善备份。SQLite 中的令牌由该密钥加密；丢失或更换后，旧令牌无法解密。已有部署迁移时，必须保留旧数据库对应的原加密密钥。
 
-### 3. 初始化数据目录并验证
+### 3. 配置飞书重定向 URL
+
+复制初始化脚本生成的 `FEISHU_REDIRECT_URI` 值，在飞书开放平台对应应用的「开发配置 → 安全设置 → 重定向 URL」中添加同一个地址，并保存、发布应用。
+
+默认地址形式：
+
+```text
+http://<服务器公网IP>:8080/callback
+```
+
+### 4. 初始化数据目录并验证
 
 ```bash
 mkdir -p data
@@ -117,7 +143,18 @@ chmod +x scripts/validate.sh
 ./scripts/validate.sh
 ```
 
-### 4. 构建并启动
+### 5. 配置云服务器安全组
+
+默认直接 IP + 端口部署需要：
+
+| 端口 | 协议 | 用途 |
+|---|---|---|
+| 8080 | TCP | OAuth 发起授权及飞书回调 |
+| 8765 | TCP | MCP Streamable HTTP 服务 |
+
+不要开放数据库或 Docker 内部端口。建议将 8765 的来源限制为实际 MCP 客户端出口 IP；8080 需要能被授权浏览器和飞书回调访问。应用中的 `/admin` 和 `/internal` 路由仍有 Bearer Token 保护，但 HTTP 本身不加密。
+
+### 6. 构建并启动
 
 ```bash
 docker compose build
@@ -139,25 +176,12 @@ curl http://127.0.0.1:8080/health
 curl http://127.0.0.1:8765/health
 ```
 
-## Nginx 与 HTTPS
-
-示例配置位于 `nginx/feishu.imaicool.com.conf`。确认 Certbot 证书已存在后，可安装配置：
-
-```bash
-sudo cp nginx/feishu.imaicool.com.conf /etc/nginx/sites-available/feishu.imaicool.com
-sudo ln -sfn /etc/nginx/sites-available/feishu.imaicool.com /etc/nginx/sites-enabled/feishu.imaicool.com
-sudo nginx -t
-sudo systemctl reload nginx
-```
-
-如果服务器已有同域名 Nginx `server` 块，不要再创建重复的 `server_name`；应将示例中的 `/authorize`、`/callback`、`/mcp/` location 合并进现有 HTTPS server 块。回调和 MCP location 关闭 Nginx access log，避免把授权码写入常规访问日志。
-
 ## 发起飞书授权
 
 在浏览器打开：
 
 ```text
-https://feishu.imaicool.com/authorize
+http://<服务器公网IP>:8080/authorize
 ```
 
 用户确认授权后，服务校验 state 与 Cookie，使用 PKCE verifier 兑换授权码，并加密保存访问令牌。若提示权限不足，检查权限是否已申请、启用并发布，然后重新授权。
@@ -165,7 +189,7 @@ https://feishu.imaicool.com/authorize
 ## MCP 客户端连接
 
 - Transport：**Streamable HTTP**
-- URL：`https://feishu.imaicool.com/mcp/`
+- URL：`http://<服务器公网IP>:8765/mcp/`
 - Header：`Authorization: Bearer <MCP_ACCESS_TOKEN>`
 
 查看 MCP 密钥（仅在服务器本机执行）：
@@ -180,7 +204,7 @@ grep '^MCP_ACCESS_TOKEN=' .env
 {
   "mcpServers": {
     "feishu": {
-      "url": "https://feishu.imaicool.com/mcp/",
+      "url": "http://<服务器公网IP>:8765/mcp/",
       "headers": {
         "Authorization": "Bearer <MCP_ACCESS_TOKEN>"
       }
@@ -189,7 +213,9 @@ grep '^MCP_ACCESS_TOKEN=' .env
 }
 ```
 
-将占位符替换为 `.env` 中的真实密钥。不同 MCP 客户端的配置格式可能略有差异，但连接地址、Streamable HTTP 和 Bearer Header 保持一致。不要把 MCP 密钥或飞书令牌提交到仓库。
+将 IP 占位符替换为真实服务器公网 IPv4，将 Token 占位符替换为 `.env` 中的真实密钥。不同 MCP 客户端的配置格式可能略有差异，但连接地址、Streamable HTTP 和 Bearer Header 保持一致。
+
+> 某些托管型 MCP 客户端只允许 HTTPS 连接。如果客户端拒绝 HTTP，请配置支持 IP 证书的 TLS 反向代理，使用 `https://<服务器公网IP>:<TLS端口>/mcp/`，并将 OAuth 回调地址同步改为 HTTPS。不要为了绕过客户端限制而关闭 TLS 校验。
 
 ### MCP 初始化测试
 
@@ -201,7 +227,7 @@ set -a
 set +a
 
 curl -i -X POST \
-  https://feishu.imaicool.com/mcp/ \
+  http://127.0.0.1:8765/mcp/ \
   -H "Authorization: Bearer $MCP_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -H "Accept: application/json, text/event-stream" \
@@ -280,19 +306,32 @@ chmod 600 feishu-mcp-backup-*.tar.gz
 
 备份包含敏感凭证，必须存放在受控位置。
 
+## 可选：Nginx + IP TLS 反向代理
+
+默认部署不需要 Nginx，直接使用 8080 和 8765 端口。如果你已经拥有证书，且证书 SAN 中包含服务器公网 IP，可使用 `nginx/ip-port.conf` 作为 HTTPS 反向代理示例。示例监听 8443，证书路径需要按服务器实际位置修改。
+
+启用该方式时：
+1. 将 Nginx 配置中的证书路径改为实际证书路径。
+2. 安全组放行 TCP 8443。
+3. 将 `FEISHU_REDIRECT_URI` 改为 `https://<服务器公网IP>:8443/callback`。
+4. 在飞书开放平台安全设置中同步添加完全一致的 HTTPS 回调地址。
+5. 将 MCP 客户端 URL 改为 `https://<服务器公网IP>:8443/mcp/`。
+
 ## 当前限制与安全说明
 
 - 本项目操作飞书新版云文档（Docx API），不等同于旧版 Doc API。
+- 默认 IP + 端口模式为 HTTP 明文传输；生产环境建议使用 TLS。
 - Markdown 图片素材上传未实现；含图片 Markdown 会返回明确错误。
 - HTML5 Block 插入未实现。
 - Markdown 写入是非幂等操作。发生超时后先读取文档确认是否已写入，再决定是否重试；如重试，复用相同 `client_token`。
 - Refresh Token 可能轮换，刷新成功后必须保存最新返回值；不要运行多个 OAuth 服务副本并发刷新同一个用户令牌。
 - MCP Bearer Token、OAuth 管理密钥、内部服务密钥、飞书 user_access_token 是不同用途的凭证，不要混用。
-- 管理与内部接口不应通过 Nginx 对公网开放。
+- 管理与内部接口有 Bearer Token 保护；仍建议限制管理端口的网络来源，并避免在不可信网络上传输凭证。
 
 ## 官方资料
 
 - [飞书获取访问凭证](https://open.feishu.cn/document/server-docs/api-call-guide/calling-process/get-access-token)
 - [飞书 OAuth 与访问凭证](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/authentication-management/access-token)
+- [飞书网页应用登录实战指南（IP + 端口回调示例）](https://open.feishu.cn/community/articles/7317091221654224898)
 - [飞书云文档 API](https://open.feishu.cn/document/ukTMukTMukTM/uUDN04SN0QjL1QDN/docs)
 - [FastMCP HTTP 部署](https://gofastmcp.com/deployment/http)
