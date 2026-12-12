@@ -53,6 +53,21 @@
 
 写工具由 `MCP_ENABLE_WRITES=1` 控制。HTML5 插入只接受完整 HTML 文档、纯 `.html` 文件名和真实 Block ID；HTML 最大 450,000 UTF-8 字节，不接受任意路径、原始 XML 或 URL。Markdown 写入仅允许纯文本，不接受 HTML/XML、图片和本地文件引用。所有写操作均不自动重试；超时后必须先读取文档确认状态。
 
+### HTML5 Block 插入流程
+
+先读取结构并从返回的 XML 中找到目标段落的真实 Block ID。确认插入位置后，再调用写工具：
+
+```json
+{
+  "document_token": "飞书文档 token",
+  "after_block_id": "目标 Block ID",
+  "filename": "widget.html",
+  "html_content": "<!doctype html><html><head><meta charset=\"utf-8\"></head><body><h1>交互组件</h1><button onclick=\"document.body.insertAdjacentHTML('beforeend','<p>已点击</p>')\">点击</button></body></html>"
+}
+```
+
+`insert_html_block` 会在隔离的临时目录中创建该 HTML 文件，再调用官方 CLI 的原生 XML 插入命令。它只接受文件名，不接受用户指定路径；返回 SHA-256 和插入结果。写入超时后先重新调用 `read_document_structure` 检查文档，不要直接重复插入。
+
 #### Wiki 知识库
 
 | 工具 | 用途 |
@@ -464,6 +479,7 @@ https://example.com/mcp/
 - [飞书 OAuth 与访问凭证](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/authentication-management/access-token)
 - [飞书网页应用登录实战指南（IP + 端口回调示例）](https://open.feishu.cn/community/articles/7317091221654224898)
 - [飞书云文档 API](https://open.feishu.cn/document/ukTMukTMukTM/uUDN04SN0QjL1QDN/docs)
+- [Lark/Feishu 官方 CLI（lark-cli）](https://github.com/larksuite/cli)
 - [飞书 Wiki API 概述与节点接口](https://open.feishu.cn/document/server-docs/docs/wiki-v2/wiki-overview)
 - [飞书 Bitable 创建记录 API](https://open.feishu.cn/document/server-docs/docs/bitable-v1/app-table-record/create)
 - [飞书 Bitable API 使用教程](https://open.feishu.cn/document/agile-project-cycle-management-based-on-bitable/introduction)
