@@ -37,12 +37,14 @@ class ProjectStaticTests(unittest.TestCase):
         self.assertIn("http://<服务器公网IP>:8080/authorize", readme)
         self.assertIn("http://<服务器公网IP>:8765/mcp/", readme)
         self.assertNotIn("https://feishu.imaicool.com", readme)
+        self.assertIn("nginx/example.com.conf", readme)
+        self.assertIn("https://example.com/mcp/", readme)
 
     def test_nginx_tls_example_uses_ip_not_domain(self):
-        nginx = (ROOT / "nginx" / "ip-port.conf").read_text(encoding="utf-8")
-        self.assertIn("listen 8443 ssl", nginx)
-        self.assertIn("server_name _", nginx)
-        self.assertNotIn("feishu.imaicool.com", nginx)
+        nginx = (ROOT / "nginx" / "example.com.conf").read_text(encoding="utf-8")
+        self.assertIn("listen 443 ssl", nginx)
+        self.assertIn("server_name example.com", nginx)
+        self.assertIn("/etc/letsencrypt/live/example.com/fullchain.pem", nginx)
 
     def test_secrets_not_in_env_example(self):
         env = (ROOT / ".env.example").read_text(encoding="utf-8")
